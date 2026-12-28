@@ -2,7 +2,9 @@ name: Live demo check
 
 on:
   schedule:
-    - cron: "*/30 * * * *"
+    # Every 6 hours. Waking a sleeping Render app every 30 minutes keeps it up
+    # long enough to exhaust the workspace's 750 monthly free instance hours.
+    - cron: "47 */6 * * *"
   workflow_dispatch:
 
 permissions: {}
@@ -23,10 +25,15 @@ jobs:
           DEMO_URL="${DEMO_URL%/}"
 
           # Free Render services sleep when idle, so allow a cold start.
+          page_body=$(mktemp)
           page=000
           for attempt in 1 2 3; do
-            page=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 90 "$DEMO_URL/demo") || true
+            page=$(curl -sS -o "$page_body" -w "%{http_code}" --max-time 90 "$DEMO_URL/demo") || true
             [ "$page" = "200" ] && break
+            if [ "$page" = "503" ] && grep -q "Service Suspended" "$page_body"; then
+              echo "::warning title=Demo suspended::Render suspended this service (usually the monthly instance-hour quota is exhausted); skipping the probe."
+              exit 0
+            fi
             sleep 5
           done
 
